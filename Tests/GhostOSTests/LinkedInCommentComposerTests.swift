@@ -18,11 +18,12 @@ struct LinkedInCommentComposerTests {
 
         for candidate in candidates {
             let words = candidate.split(whereSeparator: \.isWhitespace).count
-            #expect(words >= 50)
+            #expect(words >= 20)
             #expect(words <= 100)
             #expect(candidate.hasPrefix("🔥 ") || candidate.hasPrefix("⚡ ") || candidate.hasPrefix("🌍 ") ||
                 candidate.hasPrefix("✅ ") || candidate.hasPrefix("💡 ") || candidate.hasPrefix("🇨🇦 ") ||
-                candidate.hasPrefix("👏 ") || candidate.hasPrefix("🚀 "))
+                candidate.hasPrefix("👏 ") || candidate.hasPrefix("🚀 ") || candidate.hasPrefix("🌱 ") ||
+                candidate.hasPrefix("🔋 ") || candidate.hasPrefix("🛠️ "))
         }
     }
 

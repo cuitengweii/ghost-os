@@ -318,6 +318,13 @@ public enum MCPDispatch {
                 interval: double(args, "interval") ?? 0.5
             )
 
+        // LinkedIn workflows
+        case "ghost_like_visible_linkedin_post":
+            return LinkedInEngagementWorkflow.likeVisiblePost(
+                appName: str(args, "app"),
+                scrollAmount: int(args, "scroll_amount")
+            )
+
         // Comment drafting
         case "ghost_generate_linkedin_comment":
             guard let postText = str(args, "post_text") else {
@@ -330,6 +337,32 @@ public enum MCPDispatch {
                 maxWords: int(args, "max_words"),
                 candidateCount: int(args, "candidate_count")
             )
+
+        case "ghost_prepare_linkedin_comment":
+            return LinkedInCommentWorkflow.prepare(
+                postText: str(args, "post_text"),
+                appName: str(args, "app"),
+                persona: str(args, "persona"),
+                minWords: int(args, "min_words"),
+                maxWords: int(args, "max_words"),
+                candidateCount: int(args, "candidate_count")
+            )
+
+        case "ghost_open_and_prepare_linkedin_comment":
+            return LinkedInCommentWorkflow.openAndPrepare(
+                appName: str(args, "app"),
+                scrollAmount: int(args, "scroll_amount"),
+                persona: str(args, "persona"),
+                minWords: int(args, "min_words"),
+                maxWords: int(args, "max_words"),
+                candidateCount: int(args, "candidate_count")
+            )
+
+        case "ghost_fill_linkedin_comment_draft":
+            guard let commentText = str(args, "comment_text") else {
+                return ToolResult(success: false, error: "Missing required parameter: comment_text")
+            }
+            return LinkedInCommentWorkflow.fillReviewedComment(commentText: commentText)
 
         // Recipes
         case "ghost_recipes":

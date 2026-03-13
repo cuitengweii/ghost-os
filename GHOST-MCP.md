@@ -5,7 +5,7 @@ through the accessibility tree AND visual perception. Every button, text field,
 link, and label is available -- either through the AX tree (native apps) or
 vision-based grounding (web apps where Chrome exposes everything as AXGroup).
 
-You have 29 tools: perceive the screen, click, type, hover, drag, long-press,
+You have 32 tools: perceive the screen, click, type, hover, drag, long-press,
 scroll, press keys, manage windows, wait for conditions, run saved recipes,
 and learn new workflows by watching the user.
 

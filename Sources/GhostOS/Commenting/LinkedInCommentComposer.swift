@@ -3,12 +3,12 @@ import Foundation
 /// Generates short, reviewable LinkedIn comment drafts from post text.
 public enum LinkedInCommentComposer {
     private static let defaultPersona = "a Canadian natural gas power generation specialist"
-    private static let defaultMinWords = 50
+    private static let defaultMinWords = 20
     private static let defaultMaxWords = 100
-    private static let defaultCandidateCount = 3
+    private static let defaultCandidateCount = 1
 
-    private static let leadEmojis = ["🔥", "⚡", "🌍", "✅", "💡", "🇨🇦", "👏", "🚀"]
-    private static let inlineEmojis = ["⚡", "🌿", "📈", "🔧", "👏", "💬", "✅", "🌍"]
+    private static let leadEmojis = ["🔥", "⚡", "🌍", "✅", "💡", "🇨🇦", "👏", "🚀", "🌱", "🔋", "🛠️"]
+    private static let inlineEmojis = ["⚡", "🌿", "📈", "🔧", "👏", "💬", "✅", "🌍", "🔋", "🚢", "🌱", "📊"]
 
     private static let stopWords: Set<String> = [
         "about", "after", "again", "against", "almost", "also", "among", "because", "before",
@@ -42,8 +42,9 @@ public enum LinkedInCommentComposer {
         let keywords = extractKeywords(from: normalized)
         let themes = inferThemes(from: normalized)
         let topic = topicPhrase(from: keywords)
+        var rng = SystemRandomNumberGenerator()
 
-        let candidates = (0..<resolvedCount).map {
+        let candidates = (0..<resolvedCount).map { _ in
             buildCandidate(
                 postText: normalized,
                 persona: resolvedPersona,
@@ -52,7 +53,7 @@ public enum LinkedInCommentComposer {
                 themes: themes,
                 minWords: resolvedMin,
                 maxWords: resolvedMax,
-                seed: stableSeed(for: normalized, offset: UInt64($0))
+                rng: &rng
             )
         }
 
@@ -73,9 +74,8 @@ public enum LinkedInCommentComposer {
         themes: [String],
         minWords: Int,
         maxWords: Int,
-        seed: UInt64
+        rng: inout some RandomNumberGenerator
     ) -> String {
-        var rng = SeededGenerator(seed: seed)
         let leadEmoji = pick(from: leadEmojis, rng: &rng)
         let emphasisEmoji = pick(from: inlineEmojis, rng: &rng)
         let closeEmoji = pick(from: inlineEmojis, rng: &rng)
@@ -104,8 +104,12 @@ public enum LinkedInCommentComposer {
             "The phrasing around “\(excerpt)” captures that tradeoff clearly.",
             "It is a useful reminder that market design and plant performance have to move together.",
             "That balanced view is often what separates good strategy from good marketing.",
-            "Canada can contribute a lot of practical operating experience to this conversation."
+            "Canada can contribute a lot of practical operating experience to this conversation.",
+            "That kind of systems thinking is what makes transition plans executable \(pick(from: inlineEmojis, rng: &rng))",
+            "Execution quality matters just as much as the technology choice here \(pick(from: inlineEmojis, rng: &rng))"
         ]
+
+        let targetWords = Int.random(in: minWords...maxWords, using: &rng)
 
         var parts = [
             pick(from: introOptions, rng: &rng),
@@ -113,17 +117,17 @@ public enum LinkedInCommentComposer {
             pick(from: closeOptions, rng: &rng),
         ]
 
-        while wordCount(parts.joined(separator: " ")) < minWords {
+        while wordCount(parts.joined(separator: " ")) < targetWords {
             parts.append(pick(from: optionalOptions, rng: &rng))
         }
 
-        while wordCount(parts.joined(separator: " ")) > maxWords, parts.count > 3 {
+        while wordCount(parts.joined(separator: " ")) > targetWords, parts.count > 2 {
             parts.removeLast()
         }
 
         var candidate = parts.joined(separator: " ")
-        if wordCount(candidate) > maxWords {
-            candidate = trimToWordLimit(candidate, limit: maxWords)
+        if wordCount(candidate) > targetWords {
+            candidate = trimToWordLimit(candidate, limit: targetWords)
         }
         if wordCount(candidate) < minWords {
             candidate += " " + optionalOptions[0]
@@ -208,31 +212,7 @@ public enum LinkedInCommentComposer {
         text.split(whereSeparator: \.isWhitespace).count
     }
 
-    private static func pick<T>(from values: [T], rng: inout SeededGenerator) -> T {
+    private static func pick<T, R: RandomNumberGenerator>(from values: [T], rng: inout R) -> T {
         values[Int.random(in: 0..<values.count, using: &rng)]
-    }
-
-    private static func stableSeed(for text: String, offset: UInt64) -> UInt64 {
-        var hash: UInt64 = 1_469_598_103_934_665_603
-        for byte in text.utf8 {
-            hash ^= UInt64(byte)
-            hash &*= 1_099_511_628_211
-        }
-        return hash &+ offset &* 97_651
-    }
-}
-
-private struct SeededGenerator: RandomNumberGenerator {
-    private var state: UInt64
-
-    init(seed: UInt64) {
-        state = seed == 0 ? 0x9E37_79B9_7F4A_7C15 : seed
-    }
-
-    mutating func next() -> UInt64 {
-        state ^= state >> 12
-        state ^= state << 25
-        state ^= state >> 27
-        return state &* 2_685_821_657_736_338_717
     }
 }

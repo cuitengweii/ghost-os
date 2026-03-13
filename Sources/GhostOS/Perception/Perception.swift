@@ -153,6 +153,8 @@ public enum Perception {
             }
         } else if let query {
             results = searchRoot.searchElements(matching: query, options: options)
+        } else if let domClass {
+            results = findByDOMClass(domClass, in: searchRoot, role: role, maxDepth: maxDepth)
         } else if let role {
             results = searchRoot.searchElements(byRole: role, options: options)
         }
@@ -626,6 +628,9 @@ public enum Perception {
         if let actions = element.supportedActions(), !actions.isEmpty {
             info["actions"] = actions
         }
+        if let selected = readSelectionState(from: element) {
+            info["selected"] = selected
+        }
         // Include DOM id if available (useful for web apps)
         if let domId = readDOMId(from: element) {
             info["dom_id"] = domId
@@ -669,6 +674,7 @@ public enum Perception {
         if let hidden = element.isHidden() { info["hidden"] = hidden }
         if let busy = element.isElementBusy() { info["busy"] = busy }
         if let modal = element.isModal() { info["modal"] = modal }
+        if let selected = readSelectionState(from: element) { info["selected"] = selected }
 
         // Actions
         if let actions = element.supportedActions(), !actions.isEmpty {
@@ -961,6 +967,51 @@ public enum Perception {
         return nil
     }
 
+    /// Find all elements whose DOM class list contains the requested class.
+    private static func findByDOMClass(_ domClass: String, in root: Element, role: String?, maxDepth: Int) -> [Element] {
+        var matches: [Element] = []
+        collectByDOMClass(
+            element: root,
+            domClass: domClass,
+            role: role,
+            depth: 0,
+            maxDepth: maxDepth,
+            matches: &matches
+        )
+        return matches
+    }
+
+    private static func collectByDOMClass(
+        element: Element,
+        domClass: String,
+        role: String?,
+        depth: Int,
+        maxDepth: Int,
+        matches: inout [Element]
+    ) {
+        guard depth < maxDepth else { return }
+
+        let roleMatches = role == nil || element.role() == role
+        if roleMatches,
+           let classList = readDOMClasses(from: element),
+           classList.localizedCaseInsensitiveContains(domClass)
+        {
+            matches.append(element)
+        }
+
+        guard let children = element.children() else { return }
+        for child in children {
+            collectByDOMClass(
+                element: child,
+                domClass: domClass,
+                role: role,
+                depth: depth + 1,
+                maxDepth: maxDepth,
+                matches: &matches
+            )
+        }
+    }
+
     /// Read DOM identifier from an element.
     private static func readDOMId(from element: Element) -> String? {
         if let cfValue = element.rawAttributeValue(named: "AXDOMIdentifier") {
@@ -994,6 +1045,28 @@ public enum Perception {
                 if !str.isEmpty { return str }
             }
         }
+        return nil
+    }
+
+    /// Read selection/toggle state for controls like checkboxes and toggle buttons.
+    static func readSelectionState(from element: Element) -> Bool? {
+        if let raw = element.rawAttributeValue(named: "AXValue") {
+            if let bool = raw as? Bool { return bool }
+            if let number = raw as? NSNumber { return number.boolValue }
+
+            let typeRef = raw as CFTypeRef
+            if CFGetTypeID(typeRef) == AXValueGetTypeID() {
+                let axValue = unsafeDowncast(raw, to: AXValue.self)
+                let valueType = AXValueGetType(axValue)
+                if valueType.rawValue == 4 {
+                    var boolValue = DarwinBoolean(false)
+                    if AXValueGetValue(axValue, valueType, &boolValue) {
+                        return boolValue.boolValue
+                    }
+                }
+            }
+        }
+
         return nil
     }
 

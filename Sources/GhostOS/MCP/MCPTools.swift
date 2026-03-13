@@ -1,6 +1,6 @@
 // MCPTools.swift - MCP tool definitions (names, descriptions, parameter schemas)
 //
-// All 29 tools defined here. Agent sees these descriptions and schemas.
+// All 32 tools defined here. Agent sees these descriptions and schemas.
 // Make them excellent - they're the contract between Ghost OS and the agent.
 
 import Foundation
@@ -232,9 +232,17 @@ public enum MCPTools {
         ),
     ]
 
-    // MARK: - Comment Drafting Tools (1)
+    // MARK: - LinkedIn Workflow Tools
 
     private static let commentDrafting: [[String: Any]] = [
+        tool(
+            name: "ghost_like_visible_linkedin_post",
+            description: "Click the like button for the currently visible LinkedIn feed post in Chrome.",
+            properties: [
+                "app": prop("string", "App to automate. Defaults to Google Chrome."),
+                "scroll_amount": prop("integer", "Optional downward scroll lines before clicking the visible post's like button."),
+            ]
+        ),
         tool(
             name: "ghost_generate_linkedin_comment",
             description: "Generate reviewable LinkedIn comment drafts from post text. Draft only: review before sending.",
@@ -246,6 +254,38 @@ public enum MCPTools {
                 "candidate_count": prop("integer", "How many draft candidates to return. Defaults to 3, max 5."),
             ],
             required: ["post_text"]
+        ),
+        tool(
+            name: "ghost_prepare_linkedin_comment",
+            description: "Read the current LinkedIn page in Chrome, extract the visible post body, and generate reviewable comment drafts. Safe workflow: draft only, no sending.",
+            properties: [
+                "post_text": prop("string", "Optional explicit post text. If omitted, reads the current app window."),
+                "app": prop("string", "App to read from. Defaults to Google Chrome."),
+                "persona": prop("string", "Optional persona or voice. Defaults to a Canadian natural gas power generation specialist."),
+                "min_words": prop("integer", "Minimum target word count. Defaults to 50."),
+                "max_words": prop("integer", "Maximum target word count. Defaults to 100."),
+                "candidate_count": prop("integer", "How many draft candidates to return. Defaults to 3, max 5."),
+            ]
+        ),
+        tool(
+            name: "ghost_open_and_prepare_linkedin_comment",
+            description: "Open the visible LinkedIn post's comment box in Chrome, extract the visible post body, and generate reviewable drafts. Safe workflow: no sending.",
+            properties: [
+                "app": prop("string", "App to automate. Defaults to Google Chrome."),
+                "scroll_amount": prop("integer", "Downward scroll lines before opening the visible post comment box. Defaults to 5."),
+                "persona": prop("string", "Optional persona or voice. Defaults to a Canadian natural gas power generation specialist."),
+                "min_words": prop("integer", "Minimum target word count. Defaults to 50."),
+                "max_words": prop("integer", "Maximum target word count. Defaults to 100."),
+                "candidate_count": prop("integer", "How many draft candidates to return. Defaults to 3, max 5."),
+            ]
+        ),
+        tool(
+            name: "ghost_fill_linkedin_comment_draft",
+            description: "Type a reviewed LinkedIn comment draft into the currently open comment composer in Chrome without sending it.",
+            properties: [
+                "comment_text": prop("string", "Reviewed comment draft to type into the open LinkedIn composer."),
+            ],
+            required: ["comment_text"]
         ),
     ]
 
