@@ -1,0 +1,77 @@
+{
+  "schema_version": 2,
+  "name": "linkedin-scroll-open-comment",
+  "description": "In Chrome on LinkedIn feed, scroll once to settle the viewport and open the visible post's comment box without submitting anything.",
+  "app": "Google Chrome",
+  "params": {
+    "scroll_amount": {
+      "type": "string",
+      "description": "Number of downward scroll lines before opening the visible post comment box",
+      "required": false
+    }
+  },
+  "preconditions": {
+    "app_running": "Google Chrome",
+    "url_contains": "linkedin.com"
+  },
+  "steps": [
+    {
+      "id": 1,
+      "action": "focus",
+      "params": {
+        "app": "Google Chrome"
+      },
+      "wait_after": {
+        "condition": "delay",
+        "timeout": 0.3
+      }
+    },
+    {
+      "id": 2,
+      "action": "scroll",
+      "params": {
+        "direction": "down",
+        "amount": "{{scroll_amount}}",
+        "x": "640",
+        "y": "420"
+      },
+      "on_failure": "skip",
+      "wait_after": {
+        "condition": "delay",
+        "timeout": 0.5
+      }
+    },
+    {
+      "id": 3,
+      "action": "vision_click",
+      "note": "Open the comment box for the visible LinkedIn post",
+      "params": {
+        "description": "LinkedIn comment action button for the visible post in the center feed column",
+        "crop_box": "0.18,0.22,0.82,0.88"
+      },
+      "wait_after": {
+        "condition": "delay",
+        "timeout": 0.6
+      }
+    },
+    {
+      "id": 4,
+      "action": "click",
+      "note": "Focus the comment editor if it did not receive focus automatically",
+      "target": {
+        "criteria": [
+          {
+            "attribute": "AXRole",
+            "value": "AXTextArea"
+          }
+        ]
+      },
+      "on_failure": "skip",
+      "wait_after": {
+        "condition": "delay",
+        "timeout": 0.2
+      }
+    }
+  ],
+  "on_failure": "stop"
+}

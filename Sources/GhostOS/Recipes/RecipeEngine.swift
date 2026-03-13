@@ -259,13 +259,14 @@ public enum RecipeEngine {
 
         switch step.action {
         case "click":
-            // Target from Locator or params
-            let query = step.target?.computedNameContains ?? params["query"] ?? params["target"]
-            let role = step.target?.criteria.first(where: { $0.attribute == "AXRole" })?.value
-            let domId = step.target?.criteria.first(where: { $0.attribute == "AXDOMIdentifier" })?.value
+            let clickTarget = resolveTarget(from: step.target, params: params)
 
             return Actions.click(
-                query: query, role: role, domId: domId,
+                query: clickTarget.query,
+                role: clickTarget.role,
+                domId: clickTarget.domId,
+                domClass: clickTarget.domClass,
+                identifier: clickTarget.identifier,
                 appName: stepApp,
                 x: params["x"].flatMap(Double.init),
                 y: params["y"].flatMap(Double.init),
@@ -287,26 +288,53 @@ public enum RecipeEngine {
                 appName: stepApp,
                 cropBox: cropBox
             )
-            guard grounded.success,
-                  let x = grounded.data?["x"] as? Double,
-                  let y = grounded.data?["y"] as? Double
-            else {
-                return ToolResult(
-                    success: false,
-                    error: grounded.error ?? "Step \(step.id): vision grounding failed",
-                    suggestion: grounded.suggestion
+
+            if grounded.success,
+               let x = grounded.data?["x"] as? Double,
+               let y = grounded.data?["y"] as? Double
+            {
+                return Actions.click(
+                    query: nil,
+                    role: nil,
+                    domId: nil,
+                    domClass: nil,
+                    identifier: nil,
+                    appName: stepApp,
+                    x: x,
+                    y: y,
+                    button: params["button"],
+                    count: params["count"].flatMap(Int.init)
                 )
             }
 
-            return Actions.click(
-                query: nil,
-                role: nil,
-                domId: nil,
-                appName: stepApp,
-                x: x,
-                y: y,
-                button: params["button"],
-                count: params["count"].flatMap(Int.init)
+            let fallbackTarget = resolveFallbackTarget(from: step.target, params: params)
+            if fallbackTarget.query != nil ||
+                fallbackTarget.domId != nil ||
+                fallbackTarget.domClass != nil ||
+                fallbackTarget.identifier != nil
+            {
+                let fallbackResult = Actions.click(
+                    query: fallbackTarget.query,
+                    role: fallbackTarget.role,
+                    domId: fallbackTarget.domId,
+                    domClass: fallbackTarget.domClass,
+                    identifier: fallbackTarget.identifier,
+                    appName: stepApp,
+                    x: params["fallback_x"].flatMap(Double.init),
+                    y: params["fallback_y"].flatMap(Double.init),
+                    button: params["button"],
+                    count: params["count"].flatMap(Int.init)
+                )
+
+                if fallbackResult.success {
+                    return fallbackResult
+                }
+            }
+
+            return ToolResult(
+                success: false,
+                error: grounded.error ?? "Step \(step.id): vision grounding failed",
+                suggestion: grounded.suggestion
             )
 
         case "type":
@@ -351,22 +379,18 @@ public enum RecipeEngine {
             )
 
         case "hover":
-            let query = step.target?.computedNameContains ?? params["query"] ?? params["target"]
-            let role = step.target?.criteria.first(where: { $0.attribute == "AXRole" })?.value
-            let domId = step.target?.criteria.first(where: { $0.attribute == "AXDOMIdentifier" })?.value
+            let hoverTarget = resolveTarget(from: step.target, params: params)
             return Actions.hover(
-                query: query, role: role, domId: domId,
+                query: hoverTarget.query, role: hoverTarget.role, domId: hoverTarget.domId,
                 appName: stepApp,
                 x: params["x"].flatMap(Double.init),
                 y: params["y"].flatMap(Double.init)
             )
 
         case "long_press":
-            let query = step.target?.computedNameContains ?? params["query"] ?? params["target"]
-            let role = step.target?.criteria.first(where: { $0.attribute == "AXRole" })?.value
-            let domId = step.target?.criteria.first(where: { $0.attribute == "AXDOMIdentifier" })?.value
+            let longPressTarget = resolveTarget(from: step.target, params: params)
             return Actions.longPress(
-                query: query, role: role, domId: domId,
+                query: longPressTarget.query, role: longPressTarget.role, domId: longPressTarget.domId,
                 appName: stepApp,
                 x: params["x"].flatMap(Double.init),
                 y: params["y"].flatMap(Double.init),
@@ -375,16 +399,14 @@ public enum RecipeEngine {
             )
 
         case "drag":
-            let query = step.target?.computedNameContains ?? params["query"] ?? params["target"]
-            let role = step.target?.criteria.first(where: { $0.attribute == "AXRole" })?.value
-            let domId = step.target?.criteria.first(where: { $0.attribute == "AXDOMIdentifier" })?.value
+            let dragTarget = resolveTarget(from: step.target, params: params)
             guard let toX = params["to_x"].flatMap(Double.init),
                   let toY = params["to_y"].flatMap(Double.init)
             else {
                 return ToolResult(success: false, error: "Step \(step.id): 'drag' action requires 'to_x' and 'to_y' params")
             }
             return Actions.drag(
-                query: query, role: role, domId: domId,
+                query: dragTarget.query, role: dragTarget.role, domId: dragTarget.domId,
                 appName: stepApp,
                 fromX: params["from_x"].flatMap(Double.init),
                 fromY: params["from_y"].flatMap(Double.init),
@@ -413,6 +435,38 @@ public enum RecipeEngine {
                 suggestion: "Valid actions: click, vision_click, type, press, hotkey, focus, scroll, hover, long_press, drag, wait"
             )
         }
+    }
+
+    private struct ResolvedTarget {
+        let query: String?
+        let role: String?
+        let domId: String?
+        let domClass: String?
+        let identifier: String?
+    }
+
+    private static func resolveTarget(from target: Locator?, params: [String: String]) -> ResolvedTarget {
+        ResolvedTarget(
+            query: target?.computedNameContains ?? params["query"] ?? params["target"],
+            role: targetAttribute("AXRole", in: target) ?? params["role"],
+            domId: targetAttribute("AXDOMIdentifier", in: target) ?? params["dom_id"],
+            domClass: targetAttribute("AXDOMClassList", in: target) ?? params["dom_class"],
+            identifier: targetAttribute("AXIdentifier", in: target) ?? params["identifier"]
+        )
+    }
+
+    private static func resolveFallbackTarget(from target: Locator?, params: [String: String]) -> ResolvedTarget {
+        ResolvedTarget(
+            query: params["fallback_query"] ?? target?.computedNameContains,
+            role: params["fallback_role"] ?? targetAttribute("AXRole", in: target),
+            domId: params["fallback_dom_id"],
+            domClass: params["fallback_dom_class"],
+            identifier: params["fallback_identifier"]
+        )
+    }
+
+    private static func targetAttribute(_ attribute: String, in target: Locator?) -> String? {
+        target?.criteria.first(where: { $0.attribute == attribute })?.value
     }
 
     private static func parseCropBox(_ rawValue: String?, appName: String?) -> [Double]? {

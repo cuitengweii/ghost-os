@@ -187,6 +187,8 @@ public enum MCPDispatch {
                     query: str(args, "query"),
                     role: str(args, "role"),
                     domId: str(args, "dom_id"),
+                    domClass: str(args, "dom_class"),
+                    identifier: str(args, "identifier"),
                     appName: str(args, "app"),
                     x: double(args, "x"),
                     y: double(args, "y"),
@@ -314,6 +316,19 @@ public enum MCPDispatch {
                 appName: str(args, "app"),
                 timeout: double(args, "timeout") ?? 10,
                 interval: double(args, "interval") ?? 0.5
+            )
+
+        // Comment drafting
+        case "ghost_generate_linkedin_comment":
+            guard let postText = str(args, "post_text") else {
+                return ToolResult(success: false, error: "Missing required parameter: post_text")
+            }
+            return LinkedInCommentComposer.generate(
+                postText: postText,
+                persona: str(args, "persona"),
+                minWords: int(args, "min_words"),
+                maxWords: int(args, "max_words"),
+                candidateCount: int(args, "candidate_count")
             )
 
         // Recipes

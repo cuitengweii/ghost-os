@@ -11,6 +11,7 @@ public enum MCPTools {
     /// All tool definitions as MCP-compatible dictionaries.
     public static func definitions() -> [[String: Any]] {
         var all = perception + actions + wait
+        all += commentDrafting
         all += recipes + vision + annotate + learning
         return all
     }
@@ -94,6 +95,8 @@ public enum MCPTools {
                 "query": prop("string", "What to click (element text/name)."),
                 "role": prop("string", "AX role filter."),
                 "dom_id": prop("string", "Click by DOM id."),
+                "dom_class": prop("string", "Click by CSS class when DOM id is unstable."),
+                "identifier": prop("string", "Click by AX identifier."),
                 "app": prop("string", "Which app (auto-focuses if needed)."),
                 "x": prop("number", "Click at X coordinate instead of element."),
                 "y": prop("number", "Click at Y coordinate."),
@@ -226,6 +229,23 @@ public enum MCPTools {
                 "app": prop("string", "App to check against."),
             ],
             required: ["condition"]
+        ),
+    ]
+
+    // MARK: - Comment Drafting Tools (1)
+
+    private static let commentDrafting: [[String: Any]] = [
+        tool(
+            name: "ghost_generate_linkedin_comment",
+            description: "Generate reviewable LinkedIn comment drafts from post text. Draft only: review before sending.",
+            properties: [
+                "post_text": prop("string", "Full post text to summarize."),
+                "persona": prop("string", "Optional persona or voice. Defaults to a Canadian natural gas power generation specialist."),
+                "min_words": prop("integer", "Minimum target word count. Defaults to 50."),
+                "max_words": prop("integer", "Maximum target word count. Defaults to 100."),
+                "candidate_count": prop("integer", "How many draft candidates to return. Defaults to 3, max 5."),
+            ],
+            required: ["post_text"]
         ),
     ]
 
