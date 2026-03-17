@@ -2,6 +2,7 @@
 //
 // Thin CLI:
 //   ghost mcp       Start the MCP server (used by Claude Code)
+//   ghost learn     Record a workflow directly from Terminal
 //   ghost setup     Interactive setup wizard
 //   ghost doctor    Diagnose issues and suggest fixes
 //   ghost status    Quick health check
@@ -23,6 +24,9 @@ switch command {
 case "mcp":
     let server = MCPServer()
     server.run()
+
+case "learn":
+    exit(LearnCommand.run(args: args.dropFirst()))
 
 case "setup":
     let wizard = SetupWizard()
@@ -82,6 +86,7 @@ func printUsage() {
 
     Commands:
       mcp       Start the MCP server (used by Claude Code)
+      learn     Record a workflow directly from Terminal
       setup     Interactive setup wizard (first-time configuration)
       doctor    Diagnose issues and suggest fixes
       status    Quick health check

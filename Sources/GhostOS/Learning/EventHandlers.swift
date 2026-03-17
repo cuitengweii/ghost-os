@@ -72,6 +72,7 @@ nonisolated enum EventHandlers {
     // MARK: - Mouse Down
 
     static func handleMouseDown(_ type: CGEventType, _ event: CGEvent, recorder: LearningRecorder) {
+        recorder.markMouseActivity()
         recorder.flushPendingKeystrokesOnLearningThread()
         recorder.flushPendingScrollOnLearningThread()
 
@@ -92,6 +93,7 @@ nonisolated enum EventHandlers {
     // MARK: - Scroll
 
     static func handleScroll(_ event: CGEvent, recorder: LearningRecorder) {
+        recorder.markMouseActivity()
         let dy = Int(event.getIntegerValueField(.scrollWheelEventDeltaAxis1))
         let dx = Int(event.getIntegerValueField(.scrollWheelEventDeltaAxis2))
         guard dx != 0 || dy != 0 else { return }

@@ -43,7 +43,7 @@ public enum LearningDispatch {
                 error: error.localizedDescription,
                 suggestion: error.suggestion
             )
-        case .success(let (session, actions)):
+        case .success(let (session, actions, autoStopped)):
             let duration = Date().timeIntervalSince(session.startTime)
             let serializedActions = actions.map { serializeAction($0) }
 
@@ -56,6 +56,7 @@ public enum LearningDispatch {
                     "apps": Array(session.apps),
                     "urls": session.urls,
                     "actions": serializedActions,
+                    "auto_stopped": autoStopped,
                 ]
             )
         }
@@ -64,13 +65,18 @@ public enum LearningDispatch {
     // MARK: - ghost_learn_status
 
     public static func learnStatus(args: [String: Any]) -> ToolResult {
-        let (recording, count, duration, app) = LearningRecorder.shared.status()
+        let (recording, count, duration, app, taskDescription, autoStopped) = LearningRecorder.shared.status()
         var data: [String: Any] = [
             "recording": recording,
             "action_count": count,
             "duration_seconds": Int(duration),
+            "auto_stopped": autoStopped,
         ]
         if let app { data["current_app"] = app }
+        if let taskDescription, !taskDescription.isEmpty { data["task_description"] = taskDescription }
+        if autoStopped {
+            data["message"] = "Learning auto-stopped after mouse inactivity."
+        }
         return ToolResult(success: true, data: data)
     }
 

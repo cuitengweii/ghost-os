@@ -113,6 +113,17 @@ nonisolated func learningLog(_ level: String, _ message: String) {
     let timestamp = ISO8601DateFormatter().string(from: Date())
     let line = "[\(timestamp)] [\(level)] \(message)\n"
     FileHandle.standardError.write(Data(line.utf8))
+    let logURL = URL(fileURLWithPath: "/tmp/ghost-learning.log")
+    let data = Data(line.utf8)
+    if FileManager.default.fileExists(atPath: logURL.path) {
+        if let handle = try? FileHandle(forWritingTo: logURL) {
+            try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+            try? handle.close()
+        }
+    } else {
+        try? data.write(to: logURL)
+    }
 }
 
 // MARK: - Learning Constants
@@ -122,6 +133,8 @@ nonisolated public enum LearningConstants {
     public static let keystrokeFlushTimeoutSeconds: Double = 0.5
     /// Scroll coalescing: flush after this many seconds of inactivity.
     public static let scrollFlushTimeoutSeconds: Double = 0.3
+    /// Auto-stop learning if there is no mouse activity for this long.
+    public static let mouseIdleAutoStopSeconds: Double = 5.0
     /// Maximum recording duration (safety limit): 10 minutes.
     public static let maxRecordingDurationSeconds: Double = 600
     /// Restricted bundle IDs: pause recording in these apps.
