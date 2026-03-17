@@ -1,5 +1,7 @@
 <p align="center">
-  <img src="logo-animated.gif" width="140" alt="Ghost OS">
+  <img src="logo-animated.svg" width="180" alt="Ghost OS">
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://github.com/ghostwright/shadow"><img src="https://raw.githubusercontent.com/ghostwright/shadow/main/logo-animated.svg" width="180" alt="Shadow"></a>
 </p>
 
 <h1 align="center">Ghost OS</h1>
@@ -17,6 +19,27 @@
 Your AI agent can write code, run tests, search files. But it can't click a button, send an email, or fill out a form. It lives inside a chat box.
 
 Ghost OS changes that. One install, and any AI agent can see and operate every app on your Mac.
+
+<table>
+<tr>
+<td width="120" align="center">
+<a href="https://github.com/ghostwright/shadow"><img src="https://raw.githubusercontent.com/ghostwright/shadow/main/logo-animated.svg" width="80" alt="Shadow"></a>
+</td>
+<td>
+
+### Meet [Shadow](https://github.com/ghostwright/shadow)
+
+Shadow is the other half of the story. Ghost OS gives AI agents eyes and hands on your Mac. Shadow gives them memory and intelligence.
+
+14-modality capture. Proactive suggestions. Episode generation. On-device LLM inference. Computer-use training data. All local, all open source.
+
+*Your computer was paying attention the whole time.*
+
+</td>
+</tr>
+</table>
+
+---
 
 ### What's New &nbsp; <img src="https://img.shields.io/badge/v2.2.1-March%202026-brightgreen.svg" alt="v2.2.1">
 
