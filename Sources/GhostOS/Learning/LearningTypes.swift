@@ -122,6 +122,8 @@ nonisolated public enum LearningConstants {
     public static let keystrokeFlushTimeoutSeconds: Double = 0.5
     /// Scroll coalescing: flush after this many seconds of inactivity.
     public static let scrollFlushTimeoutSeconds: Double = 0.3
+    /// Auto-stop learning if there is no mouse activity for this long.
+    public static let mouseIdleAutoStopSeconds: Double = 5.0
     /// Maximum recording duration (safety limit): 10 minutes.
     public static let maxRecordingDurationSeconds: Double = 600
     /// Restricted bundle IDs: pause recording in these apps.

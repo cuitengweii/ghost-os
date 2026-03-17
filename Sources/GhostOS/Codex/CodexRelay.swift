@@ -48,7 +48,7 @@ public enum CodexRelay {
 
     public static func relay(config: Config) -> ToolResult {
         if let threadTitle = config.threadTitle, !threadTitle.isEmpty {
-            let threadResult = focusThread(appName: config.appName, threadTitle: threadTitle)
+            let threadResult = focusThreadWithRetry(appName: config.appName, threadTitle: threadTitle)
             guard threadResult.success else {
                 return threadResult
             }
@@ -252,6 +252,21 @@ public enum CodexRelay {
         return ToolResult(success: true, data: ["thread_title": threadTitle])
     }
 
+    private static func focusThreadWithRetry(appName: String, threadTitle: String) -> ToolResult {
+        var lastResult = ToolResult(success: false, error: "Unknown thread focus failure")
+        for attempt in 1...3 {
+            let result = focusThread(appName: appName, threadTitle: threadTitle)
+            if result.success {
+                return result
+            }
+            lastResult = result
+            if attempt < 3 {
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        return lastResult
+    }
+
     private static func readContentString(from result: ToolResult) -> String? {
         guard result.success else {
             return nil
@@ -266,14 +281,22 @@ public enum CodexRelay {
             return nil
         }
 
-        let promptLines = Set(normalizedLines(from: sentPrompt))
+        let promptSequence = normalizedLines(from: sentPrompt)
+        let promptLines = Set(promptSequence)
         var baselineCounts: [String: Int] = [:]
         for line in baselineLines {
             baselineCounts[line, default: 0] += 1
         }
 
+        let candidateLines: [String]
+        if let anchorIndex = lastPromptAnchor(in: currentLines, promptSequence: promptSequence) {
+            candidateLines = Array(currentLines.suffix(from: anchorIndex + promptSequence.count))
+        } else {
+            candidateLines = currentLines
+        }
+
         var newLines: [String] = []
-        for line in currentLines {
+        for line in candidateLines {
             let remaining = baselineCounts[line, default: 0]
             if remaining > 0 {
                 baselineCounts[line] = remaining - 1
@@ -290,6 +313,27 @@ public enum CodexRelay {
             return nil
         }
         return reply
+    }
+
+    private static func lastPromptAnchor(in currentLines: [String], promptSequence: [String]) -> Int? {
+        guard !promptSequence.isEmpty, currentLines.count >= promptSequence.count else {
+            return nil
+        }
+
+        var lastMatch: Int?
+        let limit = currentLines.count - promptSequence.count
+        if limit < 0 {
+            return nil
+        }
+
+        for start in 0...limit {
+            let window = Array(currentLines[start..<(start + promptSequence.count)])
+            if window == promptSequence {
+                lastMatch = start
+            }
+        }
+
+        return lastMatch
     }
 
     private static func normalizedLines(from text: String) -> [String] {

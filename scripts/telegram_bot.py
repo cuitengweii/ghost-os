@@ -109,13 +109,16 @@ class TelegramBot:
         self.codex_ui_timeout = int(env("TELEGRAM_CODEX_UI_TIMEOUT", "240") or "240")
         self.codex_ui_send_mode = env("TELEGRAM_CODEX_UI_SEND_MODE", "return") or "return"
         self.codex_ui_app = env("TELEGRAM_CODEX_UI_APP", DEFAULT_GHOST_APP) or DEFAULT_GHOST_APP
-        self.codex_ui_thread_title = env("TELEGRAM_CODEX_UI_THREAD_TITLE")
+        self.default_codex_ui_thread_title = env("TELEGRAM_CODEX_UI_THREAD_TITLE")
         self.telegram_parse_mode = env("TELEGRAM_PARSE_MODE", "HTML")
         self.telegram_visual_mode = env("TELEGRAM_VISUAL_REPLY_MODE", "auto")
+        self.telegram_thinking_banner = (env("TELEGRAM_THINKING_BANNER", "on") or "on").lower()
+        self.telegram_reply_to_message = (env("TELEGRAM_REPLY_TO_MESSAGE", "off") or "off").lower()
 
         self.running = True
         self.offset = 0
         self.previous_response_ids: dict[int, str] = {}
+        self.chat_thread_titles: dict[int, str] = {}
         self.proxy_env = self._build_proxy_env()
 
     @property
@@ -141,6 +144,87 @@ class TelegramBot:
             "allowed_updates": ["message"],
         }
         return self.api("getUpdates", payload)["result"]
+
+    def current_thread_title(self, chat_id: int) -> str | None:
+        title = self.chat_thread_titles.get(chat_id)
+        if title:
+            return title
+        return self.default_codex_ui_thread_title
+
+    def extract_thread_switch_target(self, text: str) -> str | None:
+        patterns = [
+            r"^/thread\s+(.+?)\s*$",
+            r"^(?:切换到|切到|使用|绑定)(?:：|:)?\s*(.+?)(?:这个)?线程(?:[。！!？?]|$)",
+            r"^(?:把|将)\s*(.+?)\s*设为(?:专属)?线程(?:[。！!？?]|$)",
+            r"^设置独立的\s*(.+?)\s*线程(?:[。！!？?]|$)",
+        ]
+        for pattern in patterns:
+            match = re.match(pattern, text, re.IGNORECASE)
+            if not match:
+                continue
+            title = match.group(1).strip()
+            title = re.sub(r"^(?:名字叫|名叫)\s*(?:：|:)?\s*", "", title)
+            title = title.strip("`'\"“”‘’ ")
+            if title:
+                return title
+        return None
+
+    def classify_thread_control(self, text: str) -> tuple[str, str | None] | None:
+        stripped = text.strip()
+        if stripped == "/thread":
+            return ("show", None)
+        if stripped == "/thread-reset":
+            return ("reset", None)
+
+        target = self.extract_thread_switch_target(stripped)
+        if target:
+            return ("switch", target)
+
+        if any(keyword in stripped for keyword in ("模型", "推理", "reasoning")) and (
+            any(marker in stripped for marker in ("设为", "设置为", "设置成", "改为", "改成", "切换为", "调成", "调为"))
+            or re.search(r"(模型|推理|reasoning)\s*(?:设为|设置为|设置成|改为|改成|切换为|调成|调为|为)\s*[:：]?\s*\S+", stripped)
+        ):
+            return ("unsupported_settings", None)
+
+        if "线程" in stripped and any(keyword in stripped for keyword in ("新建", "创建")):
+            return ("unsupported_create", None)
+
+        return None
+
+    def handle_thread_control(self, chat_id: int, text: str) -> str | None:
+        control = self.classify_thread_control(text)
+        if not control:
+            return None
+
+        action, payload = control
+        if action == "show":
+            title = self.current_thread_title(chat_id)
+            if title:
+                return f"当前 Telegram 专属线程是：`{title}`"
+            return "当前还没有设置 Telegram 专属线程。"
+
+        if action == "reset":
+            self.chat_thread_titles.pop(chat_id, None)
+            title = self.current_thread_title(chat_id)
+            if title:
+                return f"已恢复默认专属线程：`{title}`"
+            return "已清除当前 chat 的专属线程设置。"
+
+        if action == "switch" and payload:
+            self.chat_thread_titles[chat_id] = payload
+            return f"已切换 Telegram 专属线程到：`{payload}`\n下一条消息会发送到这个 Codex 线程。"
+
+        if action == "unsupported_create":
+            return "当前不支持通过 Telegram 新建 Codex 线程。请先在 Codex 里手动创建线程，再发送 `/thread 线程名` 切过去。"
+
+        if action == "unsupported_settings":
+            title = self.current_thread_title(chat_id) or "当前线程"
+            return (
+                f"当前不支持通过 Telegram 修改 Codex 线程的模型或推理强度。\n"
+                f"你可以先在 Codex 里手动调整 `{title}` 的设置，然后继续发消息测试。"
+            )
+
+        return None
 
     def send_message(self, chat_id: int, text: str, reply_to_message_id: int | None = None) -> None:
         formatted = self.format_for_telegram(text)
@@ -173,6 +257,32 @@ class TelegramBot:
                 fallback_payload.pop("parse_mode", None)
                 fallback_payload["text"] = chunk
                 self.api("sendMessage", fallback_payload)
+
+    def send_html_message(self, chat_id: int, html_text: str, reply_to_message_id: int | None = None) -> int | None:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": html_text,
+            "parse_mode": "HTML",
+        }
+        if reply_to_message_id is not None:
+            payload["reply_parameters"] = {"message_id": reply_to_message_id}
+        result = self.api("sendMessage", payload).get("result") or {}
+        message_id = result.get("message_id")
+        if isinstance(message_id, int):
+            return message_id
+        return None
+
+    def edit_html_message(self, chat_id: int, message_id: int, html_text: str) -> None:
+        payload = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": html_text,
+            "parse_mode": "HTML",
+        }
+        self.api("editMessageText", payload)
+
+    def delete_message(self, chat_id: int, message_id: int) -> None:
+        self.api("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
 
     def send_photo(self, chat_id: int, photo_path: str, caption: str | None = None, reply_to_message_id: int | None = None) -> None:
         boundary = f"----CodexTelegramBoundary{uuid.uuid4().hex}"
@@ -418,7 +528,7 @@ class TelegramBot:
             elif code_part and language == "text" and pending_language:
                 language = pending_language
             if plain_part:
-                output.append(self.apply_inline_markers(plain_part))
+                output.append(self.render_plain_text_block(plain_part))
                 pending_language = ""
             if code_part:
                 code_lines = [code_part]
@@ -450,7 +560,7 @@ class TelegramBot:
                     )
                 )
                 if trailing_plain:
-                    output.append(self.apply_inline_markers(trailing_plain))
+                    output.append(self.render_plain_text_block(trailing_plain))
                 continue
             if not plain_part and not code_part:
                 output.append("")
@@ -467,6 +577,173 @@ class TelegramBot:
         if language:
             return f"```{language}\n{content}\n```"
         return f"```\n{content}\n```"
+
+    def render_plain_text_block(self, text: str) -> str:
+        laid_out = self.format_plain_layout(text)
+        laid_out = self.smart_text_layout_pass(laid_out)
+        return self.apply_inline_markers(laid_out)
+
+    def format_plain_layout(self, text: str) -> str:
+        formatted = text.strip()
+        if not formatted:
+            return formatted
+
+        section_markers = [
+            "第一版方案",
+            "目标先定成",
+            "模块划分",
+            "我建议第一版只做",
+            "技术上可以直接走这套",
+            "第一版边界建议先做",
+            "先不做",
+            "下一步",
+            "但有个关键前提要说清",
+            "如果你要",
+        ]
+        for marker in section_markers:
+            formatted = re.sub(rf"\s*({re.escape(marker)})", r"\n\n\1", formatted)
+
+        formatted = re.sub(
+            r"(核心模块[:：])\s*",
+            r"\1\n",
+            formatted,
+        )
+        formatted = re.sub(
+            r"(开发效率最高[:：])\s*",
+            r"\1\n",
+            formatted,
+        )
+        formatted = re.sub(
+            r"(给你产出一版[:：])\s*",
+            r"\1\n",
+            formatted,
+        )
+        formatted = re.sub(r"\s*([一二三四五六七八九十]+、)", r"\n\n\1", formatted)
+        formatted = re.sub(r"\s*(\d+\.\s*)", r"\n\1", formatted)
+        formatted = re.sub(r"((?:\d+\.\s*)?[^\n]{2,24}模块)(?=(负责|把|用于|即使|这里|一般))", r"\1\n", formatted)
+        formatted = re.sub(r"(包含[:：])\s*", r"\1\n", formatted)
+        formatted = re.sub(r"(先做[:：])\s*", r"\1\n", formatted)
+        formatted = re.sub(r"(先不做[:：])\s*", r"\1\n", formatted)
+        formatted = re.sub(r"([一二三四五六七八九十]+、)\s*\n+\s*([^\n]{2,16})", r"\1\2", formatted)
+        formatted = re.sub(r"\s*•\s*", r"\n• ", formatted)
+        formatted = re.sub(r"([：:])\n+\s*•", r"\1\n•", formatted)
+
+        bullet_labels = [
+            "商品管理", "消息管理", "订单/线索管理", "数据看板", "账号与操作日志",
+            "前端", "后端", "数据库", "管理界面", "部署",
+            "商品基础信息", "多平台映射", "状态管理", "素材管理", "变更记录",
+            "买家列表", "会话记录", "快捷回复", "线索标签", "待跟进提醒",
+            "订单台账", "履约状态", "物流信息", "售后记录", "风险提示",
+        ]
+        for label in bullet_labels:
+            formatted = re.sub(
+                rf"\s*({re.escape(label)}[:：])\s*",
+                rf"\n• \1 ",
+                formatted,
+            )
+
+        if len(re.findall(r"\n\d+\.", formatted)) >= 1:
+            formatted = re.sub(r"\s*(\d+\.)\s*", r"\n\1 ", formatted)
+            formatted = re.sub(r"(?m)^(\d+\.)\s*\n+\s*", r"\1 ", formatted)
+
+        formatted = re.sub(r"([。！？])(?=[^\n•\d])", r"\1\n", formatted)
+        formatted = re.sub(r"\n{3,}", "\n\n", formatted)
+
+        lines = [line.rstrip() for line in formatted.split("\n")]
+        cleaned: list[str] = []
+        for line in lines:
+            stripped = line.strip()
+            if not stripped:
+                if cleaned and cleaned[-1] != "":
+                    cleaned.append("")
+                continue
+            cleaned.append(stripped)
+
+        return "\n".join(cleaned).strip()
+
+    def smart_text_layout_pass(self, text: str) -> str:
+        if not text.strip():
+            return text
+
+        lines = [line.strip() for line in text.split("\n")]
+        output: list[str] = []
+        index = 0
+
+        while index < len(lines):
+            line = lines[index]
+            if not line:
+                if output and output[-1] != "":
+                    output.append("")
+                index += 1
+                continue
+
+            if re.fullmatch(r"\d+\.", line) and index + 1 < len(lines):
+                next_line = lines[index + 1].strip()
+                if next_line and not re.match(r"^(•|[一二三四五六七八九十]+、|\d+\.)", next_line):
+                    output.append(f"{line} {next_line}")
+                    index += 2
+                    continue
+
+            if self.is_section_with_inline_bullets(line):
+                heading, bullets = self.split_inline_bullets(line)
+                output.append(heading)
+                output.extend(bullets)
+                index += 1
+                continue
+
+            numbered_parts = self.extract_inline_numbered_items(line)
+            if numbered_parts is not None:
+                prefix, items = numbered_parts
+                if prefix:
+                    output.append(prefix)
+                output.extend(items)
+                index += 1
+                continue
+
+            output.append(line)
+            index += 1
+
+        compacted: list[str] = []
+        for line in output:
+            if not line:
+                if compacted and compacted[-1] != "":
+                    compacted.append("")
+                continue
+            compacted.append(line)
+
+        return "\n".join(compacted).strip()
+
+    def is_section_with_inline_bullets(self, line: str) -> bool:
+        if "•" not in line:
+            return False
+        if line.startswith("• "):
+            return False
+        return "：" in line or ":" in line
+
+    def split_inline_bullets(self, line: str) -> tuple[str, list[str]]:
+        match = re.match(r"^(.*?[：:])\s*(.+)$", line)
+        if not match:
+            return line, []
+        heading = match.group(1).strip()
+        body = match.group(2).strip()
+        parts = [part.strip(" •") for part in body.split("•") if part.strip(" •")]
+        bullets = [f"• {part}" for part in parts]
+        return heading, bullets
+
+    def extract_inline_numbered_items(self, line: str) -> tuple[str, list[str]] | None:
+        matches = list(re.finditer(r"\d+\.\s*", line))
+        if len(matches) < 2:
+            return None
+
+        prefix = line[:matches[0].start()].strip()
+        items: list[str] = []
+        for idx, match in enumerate(matches):
+            start = match.start()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(line)
+            item = line[start:end].strip()
+            if item:
+                items.append(item)
+        return prefix, items
 
     def looks_like_table_header(self, lines: list[str], index: int) -> bool:
         if index + 1 >= len(lines):
@@ -503,7 +780,7 @@ class TelegramBot:
         )
         protected = filename_pattern.sub(r"「\1」", protected)
 
-        path_pattern = re.compile(r"(?<!`)(/[A-Za-z0-9_./-]+)")
+        path_pattern = re.compile(r"(?<![A-Za-z0-9_.`「」])(/[A-Za-z0-9_./-]+)")
         protected = path_pattern.sub(r"「\1」", protected)
 
         code_terms = [
@@ -948,12 +1225,26 @@ class TelegramBot:
         return cjk_count >= 6
 
     def clean_reply_noise(self, text: str) -> str:
+        raw_lines = text.split("\n")
         cleaned_lines: list[str] = []
-        for raw_line in text.split("\n"):
+        progress_titles: list[str] = []
+        seen_progress: set[str] = set()
+        skipping_command_trace = False
+        tool_trace_flags = [self.is_tool_trace_status_line(line) or self.looks_like_tool_trace_line(line.strip()) for line in raw_lines]
+
+        for index, raw_line in enumerate(raw_lines):
             line = raw_line.rstrip()
-            compact = line.strip().lower()
+            stripped = line.strip()
+            compact = stripped.lower()
             if not compact:
+                skipping_command_trace = False
                 cleaned_lines.append("")
+                continue
+            if self.looks_like_progress_narration(stripped) and self.has_nearby_tool_trace(tool_trace_flags, index):
+                title = self.summarize_progress_title(stripped)
+                if title and title not in seen_progress:
+                    progress_titles.append(title)
+                    seen_progress.add(title)
                 continue
             if compact.startswith("telegram helper"):
                 continue
@@ -961,12 +1252,129 @@ class TelegramBot:
                 continue
             if compact.startswith("incoming message"):
                 continue
-            if compact in {"shell", "zsh", "terminal", "终端"}:
+            if compact.startswith("已调用") or "ghost os mcp" in compact or "mcp ghost" in compact:
+                continue
+            if compact.startswith("已搜索网页") or compact.startswith("已浏览网页"):
+                continue
+            if compact.startswith("已运行"):
+                skipping_command_trace = True
+                continue
+            if skipping_command_trace and self.looks_like_tool_trace_line(stripped):
+                continue
+            skipping_command_trace = False
+            if compact in {"shell", "zsh", "bash", "terminal", "终端"}:
+                continue
+            if self.looks_like_tool_trace_line(stripped):
                 continue
             cleaned_lines.append(line)
         cleaned = "\n".join(cleaned_lines)
         cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+        if progress_titles:
+            progress_block = "\n".join(["## 进度", *[f"• {title}" for title in progress_titles[:12]]])
+            cleaned = f"{progress_block}\n\n{cleaned}".strip()
         return cleaned
+
+    def is_tool_trace_status_line(self, text: str) -> bool:
+        compact = text.strip().lower()
+        if not compact:
+            return False
+        return (
+            compact.startswith("已调用")
+            or compact.startswith("已运行")
+            or compact.startswith("已搜索网页")
+            or compact.startswith("已浏览网页")
+            or "ghost os mcp" in compact
+            or "mcp ghost" in compact
+        )
+
+    def looks_like_tool_trace_line(self, text: str) -> bool:
+        stripped = text.strip()
+        compact = stripped.lower()
+        if not compact:
+            return False
+        if compact in {"shell", "zsh", "bash", "terminal", "终端"}:
+            return True
+        if compact.startswith("$ "):
+            return True
+        if "ghost os mcp" in compact or "mcp ghost" in compact:
+            return True
+        if "无输出成功" in compact:
+            return True
+        if "http://" in compact or "https://" in compact:
+            return True
+        if re.match(r"^(open|python3?|swift|git|npm|pnpm|yarn|uv|curl|wget|node|pip|sed|cat|echo)\b", compact):
+            return True
+
+        ascii_count = sum(1 for char in stripped if ord(char) < 128)
+        cjk_count = len(re.findall(r"[\u4e00-\u9fff]", stripped))
+        if ascii_count >= max(16, int(len(stripped) * 0.7)) and cjk_count <= 2:
+            if any(token in stripped for token in ('/', '--', '.com', '://', '"', "'")):
+                return True
+
+        return False
+
+    def has_nearby_tool_trace(self, flags: list[bool], index: int) -> bool:
+        start = max(0, index - 2)
+        end = min(len(flags), index + 3)
+        return any(flags[pos] for pos in range(start, end) if pos != index)
+
+    def looks_like_progress_narration(self, text: str) -> bool:
+        stripped = text.strip()
+        if not stripped:
+            return False
+        if self.looks_like_tool_trace_line(stripped) or self.is_tool_trace_status_line(stripped):
+            return False
+        action_markers = (
+            "我先", "我会先", "先", "然后", "接着", "再", "尝试", "准备", "先用", "我先用",
+            "我先切到", "我先打开", "我先看", "我先检查", "我先查", "我先定位", "我再", "最后",
+        )
+        action_verbs = ("打开", "切到", "切换", "定位", "查看", "检查", "搜索", "查", "聚焦", "判断", "整理", "进入", "打开浏览器", "提取")
+        has_marker = any(marker in stripped for marker in action_markers)
+        has_verb = any(verb in stripped for verb in action_verbs)
+        cjk_count = len(re.findall(r"[\u4e00-\u9fff]", stripped))
+        return cjk_count >= 4 and has_marker and has_verb
+
+    def summarize_progress_title(self, text: str) -> str:
+        stripped = text.strip().strip("。！？!?. ")
+        marker_positions = [
+            stripped.find(marker)
+            for marker in ("我先", "我会先", "先", "然后", "接着", "再", "尝试", "准备")
+            if stripped.find(marker) != -1
+        ]
+        if marker_positions:
+            start = min(marker_positions)
+            stripped = stripped[start:]
+
+        stripped = re.sub(r"^(我会先|我先用|我先|先|然后|接着|再|尝试|准备)\s*", "", stripped)
+        stripped = re.sub(r"[。！？!?].*$", "", stripped)
+        stripped = re.sub(r"\s+", " ", stripped).strip("，, ")
+        stripped = re.sub(r"^(如果设置页打开了|如果已经打开了|如果打开了)\s*", "", stripped)
+
+        if len(stripped) <= 36:
+            return stripped
+
+        segments = [segment.strip() for segment in re.split(r"[，,]", stripped) if segment.strip()]
+        if not segments:
+            return ""
+
+        kept: list[str] = []
+        total = 0
+        for segment in segments:
+            cleaned = re.sub(r"^(如果.*?(?:，|,))\s*", "", segment).strip()
+            cleaned = re.sub(r"^(我会先|我先|先|然后|接着|再)\s*", "", cleaned)
+            if not cleaned:
+                continue
+            segment_len = len(cleaned)
+            if kept and total + segment_len > 40:
+                break
+            kept.append(cleaned)
+            total += segment_len
+            if total >= 26 or len(kept) >= 3:
+                break
+
+        summary = "，".join(kept) if kept else segments[0]
+        summary = summary.strip("，, ")
+        return summary or stripped
 
     def render_telegram_html(self, text: str) -> str:
         parts: list[str] = []
@@ -1028,6 +1436,35 @@ class TelegramBot:
 
     def send_chat_action(self, chat_id: int, action: str = "typing") -> None:
         self.api("sendChatAction", {"chat_id": chat_id, "action": action})
+
+    def build_thinking_title(self, user_text: str) -> str:
+        filenames = re.findall(
+            r"([A-Za-z0-9_./-]+\.(?:py|ts|tsx|js|jsx|json|ya?ml|toml|md|sql|sh|swift|html|css))",
+            user_text,
+            flags=re.IGNORECASE,
+        )
+        keywords = re.findall(r"[A-Za-z_][A-Za-z0-9_.-]{2,}", user_text)
+        preferred: list[str] = []
+        seen: set[str] = set()
+        for item in filenames + keywords:
+            key = item.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            preferred.append(item)
+        if preferred:
+            return " / ".join(preferred[:3])
+
+        cjk_phrases = re.findall(r"[\u4e00-\u9fff]{2,8}", user_text)
+        if cjk_phrases:
+            return " / ".join(cjk_phrases[:3])
+        return "处理中"
+
+    def build_thinking_banner_html(self, title: str, done: bool = False, failed: bool = False) -> str:
+        status = "失败" if failed else "正在思考..."
+        if done:
+            return "<b>正在思考...</b>"
+        return f"<b>{status}</b>"
 
     def should_send_visual_reply(self, user_text: str, reply: str) -> bool:
         mode = (self.telegram_visual_mode or "auto").lower()
@@ -1220,6 +1657,7 @@ APPLESCRIPT
 
     def codex_ui_reply(self, chat_id: int, message_id: int | None, user_text: str) -> str:
         prompt = user_text.strip()
+        thread_title = self.current_thread_title(chat_id)
 
         with tempfile.NamedTemporaryFile(prefix="codex-ui-relay-", suffix=".txt", delete=False, mode="w", encoding="utf-8") as prompt_file:
             prompt_file.write(prompt)
@@ -1243,8 +1681,8 @@ APPLESCRIPT
             "--send-mode",
             self.codex_ui_send_mode,
         ]
-        if self.codex_ui_thread_title:
-            cmd += ["--thread-title", self.codex_ui_thread_title]
+        if thread_title:
+            cmd += ["--thread-title", thread_title]
 
         try:
             result = subprocess.run(
@@ -1339,12 +1777,13 @@ APPLESCRIPT
 
         text = (message.get("text") or "").strip()
         message_id = message.get("message_id")
+        reply_target = message_id if self.telegram_reply_to_message in {"on", "true", "1"} else None
         print(
             f"Incoming message chat_id={chat_id} message_id={message_id} mode={self.reply_mode}: {text[:120]}",
             flush=True,
         )
         if not text:
-            self.send_message(chat_id, "Only text messages are supported right now.", message_id)
+            self.send_message(chat_id, "Only text messages are supported right now.", reply_target)
             return
 
         if text == "/start":
@@ -1352,22 +1791,50 @@ APPLESCRIPT
             self.send_message(
                 chat_id,
                 f"Bot is online. Current reply mode: {mode}. Send me a text message.",
-                message_id,
+                reply_target,
             )
             return
 
         if text == "/reset":
             self.previous_response_ids.pop(chat_id, None)
-            self.send_message(chat_id, "Conversation context cleared.", message_id)
+            self.send_message(chat_id, "Conversation context cleared.", reply_target)
             return
 
         if text == "/mode":
             mode = self.reply_mode
-            self.send_message(chat_id, f"Current reply mode: {mode}", message_id)
+            self.send_message(chat_id, f"Current reply mode: {mode}", reply_target)
             return
 
-        stop_event, indicator_thread = self.start_thinking_indicator(chat_id)
+        thread_control_reply = self.handle_thread_control(chat_id, text)
+        if thread_control_reply is not None:
+            print(
+                f"Thread control handled chat_id={chat_id} message_id={message_id}: {thread_control_reply[:120]}",
+                flush=True,
+            )
+            self.send_message(chat_id, thread_control_reply, reply_target)
+            return
+
+        thinking_message_id: int | None = None
+        thinking_title = self.build_thinking_title(text)
+        use_thinking_banner = self.telegram_thinking_banner not in {"off", "false", "0"}
+        if use_thinking_banner:
+            try:
+                thinking_message_id = self.send_html_message(
+                    chat_id,
+                    self.build_thinking_banner_html(thinking_title),
+                    reply_target,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(
+                    f"Thinking banner send failed chat_id={chat_id} message_id={message_id}: {exc}",
+                    flush=True,
+                )
+        stop_event: threading.Event | None = None
+        indicator_thread: threading.Thread | None = None
+        if not use_thinking_banner:
+            stop_event, indicator_thread = self.start_thinking_indicator(chat_id)
         photo_path: str | None = None
+        failed = False
         try:
             if self.reply_mode == "codex":
                 reply = self.codex_reply(text)
@@ -1388,20 +1855,39 @@ APPLESCRIPT
                     flush=True,
                 )
         except Exception as exc:  # noqa: BLE001
+            failed = True
             reply = f"Reply failed: {exc}"
             print(
                 f"Reply failed chat_id={chat_id} message_id={message_id}: {exc}",
                 flush=True,
             )
         finally:
-            stop_event.set()
-            indicator_thread.join(timeout=0.2)
+            if stop_event is not None:
+                stop_event.set()
+            if indicator_thread is not None:
+                indicator_thread.join(timeout=0.2)
+
+        if thinking_message_id is not None:
+            try:
+                if failed:
+                    self.edit_html_message(
+                        chat_id,
+                        thinking_message_id,
+                        self.build_thinking_banner_html(thinking_title, failed=True),
+                    )
+                else:
+                    self.delete_message(chat_id, thinking_message_id)
+            except Exception as exc:  # noqa: BLE001
+                print(
+                    f"Thinking banner finalize failed chat_id={chat_id} message_id={message_id}: {exc}",
+                    flush=True,
+                )
 
         try:
             if photo_path:
-                self.send_photo(chat_id, photo_path, reply_to_message_id=message_id)
+                self.send_photo(chat_id, photo_path, reply_to_message_id=reply_target)
             else:
-                self.send_message(chat_id, reply, message_id)
+                self.send_message(chat_id, reply, reply_target)
         finally:
             if photo_path:
                 try:

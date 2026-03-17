@@ -20,6 +20,7 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
 
     private var lock = os_unfair_lock()
     private var session: LearningSession?
+    private var completedSession: LearningSession?
     private var eventTap: CFMachPort?
     private var learningRunLoop: CFRunLoop?
     private var learningThread: Thread?
@@ -37,6 +38,9 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
 
     // Max duration safety timer
     private var maxDurationTimer: CFRunLoopTimer?
+    private var mouseIdleTimer: CFRunLoopTimer?
+    private var lastMouseLocation: CGPoint = .zero
+    private var lastMouseActivityTime: Date = .distantPast
 
     // Scroll coalescing -- only access within withLock or flushPending* (caller holds lock)
     internal var pendingScrollDeltaX: Int = 0
@@ -63,9 +67,12 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
     public func start(taskDescription: String?) -> LearningError? {
         os_unfair_lock_lock(&lock)
         if session != nil { os_unfair_lock_unlock(&lock); return .alreadyRecording }
+        completedSession = nil
         session = LearningSession(taskDescription: taskDescription)
         lastRecordedAppName = ""
         startupCancelled = false
+        lastMouseLocation = NSEvent.mouseLocation
+        lastMouseActivityTime = Date()
         os_unfair_lock_unlock(&lock)
 
         let startupSignal = DispatchSemaphore(value: 0)
@@ -100,34 +107,74 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
     }
 
     /// Stop recording and return the session with its recorded actions.
-    public func stop() -> Result<(LearningSession, [ObservedAction]), LearningError> {
+    public func stop() -> Result<(LearningSession, [ObservedAction], Bool), LearningError> {
         os_unfair_lock_lock(&lock)
-        guard var cur = session else { os_unfair_lock_unlock(&lock); return .failure(.notRecording) }
-        flushPendingKeystrokes(into: &cur)
-        flushPendingScroll(into: &cur)
-        let actions = cur.actions
-        let result = cur
-        session = nil
-        startupCancelled = false
-        os_unfair_lock_unlock(&lock)
+        if var cur = session {
+            flushPendingKeystrokes(into: &cur)
+            flushPendingScroll(into: &cur)
+            let actions = cur.actions
+            let result = cur
+            session = nil
+            completedSession = nil
+            startupCancelled = false
+            os_unfair_lock_unlock(&lock)
 
-        if let rl = learningRunLoop { CFRunLoopStop(rl) }
-        for _ in 0..<200 {
-            if learningThread?.isFinished == true { break }
-            Thread.sleep(forTimeInterval: 0.01)
+            if let rl = learningRunLoop { CFRunLoopStop(rl) }
+            for _ in 0..<200 {
+                if learningThread?.isFinished == true { break }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            learningThread = nil; learningRunLoop = nil
+
+            if actions.isEmpty { return .failure(.noActionsRecorded) }
+            learningLog("INFO", "Learning: stopped, recorded \(actions.count) actions")
+            return .success((result, actions, false))
         }
-        learningThread = nil; learningRunLoop = nil
 
-        if actions.isEmpty { return .failure(.noActionsRecorded) }
-        learningLog("INFO", "Learning: stopped, recorded \(actions.count) actions")
-        return .success((result, actions))
+        if let completed = completedSession {
+            let actions = completed.actions
+            completedSession = nil
+            os_unfair_lock_unlock(&lock)
+            if actions.isEmpty { return .failure(.noActionsRecorded) }
+            learningLog("INFO", "Learning: harvested auto-stopped session with \(actions.count) actions")
+            return .success((completed, actions, true))
+        }
+        os_unfair_lock_unlock(&lock)
+        return .failure(.notRecording)
     }
 
-    public func status() -> (isRecording: Bool, actionCount: Int, durationSeconds: Double, currentApp: String?) {
+    public func status() -> (
+        isRecording: Bool,
+        actionCount: Int,
+        durationSeconds: Double,
+        currentApp: String?,
+        taskDescription: String?,
+        autoStopped: Bool
+    ) {
         os_unfair_lock_lock(&lock); defer { os_unfair_lock_unlock(&lock) }
-        guard let session else { return (false, 0, 0, nil) }
-        let duration = Date().timeIntervalSince(session.startTime)
-        return (true, session.actions.count, duration, lastRecordedAppName.isEmpty ? nil : lastRecordedAppName)
+        if let session {
+            let duration = Date().timeIntervalSince(session.startTime)
+            return (
+                true,
+                session.actions.count,
+                duration,
+                lastRecordedAppName.isEmpty ? nil : lastRecordedAppName,
+                session.taskDescription,
+                false
+            )
+        }
+        if let completedSession {
+            let duration = Date().timeIntervalSince(completedSession.startTime)
+            return (
+                false,
+                completedSession.actions.count,
+                duration,
+                lastRecordedAppName.isEmpty ? nil : lastRecordedAppName,
+                completedSession.taskDescription,
+                true
+            )
+        }
+        return (false, 0, 0, nil, nil, false)
     }
 
     // MARK: - Background Thread
@@ -142,7 +189,7 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
         }
 
         var mask: CGEventMask = 0
-        for t: CGEventType in [.keyDown, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .scrollWheel] {
+        for t: CGEventType in [.keyDown, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel] {
             mask |= (1 << t.rawValue)
         }
         let userInfo = Unmanaged.passUnretained(self).toOpaque()
@@ -183,6 +230,7 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
         }
         CFRunLoopAddTimer(rl, maxTimer, .commonModes)
         os_unfair_lock_lock(&lock); maxDurationTimer = maxTimer; os_unfair_lock_unlock(&lock)
+        scheduleMouseIdleTimer()
 
         learningLog("INFO", "Learning: CGEvent tap started on background thread")
         CFRunLoopRun()
@@ -198,6 +246,7 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
         invalidateTimer(&keystrokeFlushTimer)
         invalidateTimer(&scrollFlushTimer)
         invalidateTimer(&maxDurationTimer)
+        invalidateTimer(&mouseIdleTimer)
         os_unfair_lock_unlock(&lock)
         learningLog("INFO", "Learning: CGEvent tap stopped, thread exiting")
     }
@@ -233,6 +282,8 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
         switch type {
         case .keyDown: EventHandlers.handleKeyDown(event, recorder: self)
         case .leftMouseDown, .rightMouseDown: EventHandlers.handleMouseDown(type, event, recorder: self)
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            markMouseActivity()
         case .scrollWheel: EventHandlers.handleScroll(event, recorder: self)
         default: break
         }
@@ -317,6 +368,71 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
         scrollFlushTimer = t
         if let rl = learningRunLoop { CFRunLoopAddTimer(rl, t, .commonModes) }
         os_unfair_lock_unlock(&lock)
+    }
+
+    // MARK: - Mouse Idle Auto Stop
+
+    internal func scheduleMouseIdleTimer() {
+        os_unfair_lock_lock(&lock)
+        guard session != nil else { os_unfair_lock_unlock(&lock); return }
+        invalidateTimer(&mouseIdleTimer)
+        let t = CFRunLoopTimerCreateWithHandler(nil, CFAbsoluteTimeGetCurrent() + 1.0, 1.0, 0, 0) { [weak self] _ in
+            self?.checkMouseIdle()
+        }
+        mouseIdleTimer = t
+        if let rl = learningRunLoop { CFRunLoopAddTimer(rl, t, .commonModes) }
+        os_unfair_lock_unlock(&lock)
+    }
+
+    internal func markMouseActivity() {
+        let location = NSEvent.mouseLocation
+        os_unfair_lock_lock(&lock)
+        let moved = location != lastMouseLocation
+        if moved {
+            lastMouseLocation = location
+            lastMouseActivityTime = Date()
+        }
+        os_unfair_lock_unlock(&lock)
+    }
+
+    private func checkMouseIdle() {
+        let location = NSEvent.mouseLocation
+        os_unfair_lock_lock(&lock)
+        guard session != nil else {
+            os_unfair_lock_unlock(&lock)
+            return
+        }
+        if location != lastMouseLocation {
+            lastMouseLocation = location
+            lastMouseActivityTime = Date()
+            os_unfair_lock_unlock(&lock)
+            return
+        }
+        let idleSeconds = Date().timeIntervalSince(lastMouseActivityTime)
+        os_unfair_lock_unlock(&lock)
+
+        if idleSeconds >= LearningConstants.mouseIdleAutoStopSeconds {
+            autoStopForMouseIdle()
+        }
+    }
+
+    private func autoStopForMouseIdle() {
+        os_unfair_lock_lock(&lock)
+        guard var cur = session else {
+            os_unfair_lock_unlock(&lock)
+            return
+        }
+        flushPendingKeystrokes(into: &cur)
+        flushPendingScroll(into: &cur)
+        session = nil
+        completedSession = cur
+        invalidateTimer(&mouseIdleTimer)
+        os_unfair_lock_unlock(&lock)
+
+        learningLog("INFO", "Learning: auto-stopped after \(Int(LearningConstants.mouseIdleAutoStopSeconds))s of mouse inactivity")
+        if let rl = learningRunLoop {
+            CFRunLoopStop(rl)
+        }
     }
 
     // MARK: - Lock API
