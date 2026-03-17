@@ -13,9 +13,23 @@
       "action": "vision_click",
       "on_failure": "skip",
       "note": "Click the blue 评论 submit button in the open LinkedIn comment composer",
+      "target": {
+        "criteria": [
+          {
+            "attribute": "AXRole",
+            "value": "AXButton"
+          },
+          {
+            "attribute": "AXDOMClassList",
+            "value": "comments-comment-box__submit-button--cr"
+          }
+        ]
+      },
       "params": {
         "description": "blue 评论 submit button at the bottom right of the open LinkedIn comment box",
-        "crop_box": "0.68,0.38,0.98,0.86"
+        "crop_box": "0.68,0.38,0.98,0.86",
+        "fallback_dom_class": "comments-comment-box__submit-button--cr",
+        "fallback_role": "AXButton"
       },
       "wait_after": {
         "condition": "elementGone",

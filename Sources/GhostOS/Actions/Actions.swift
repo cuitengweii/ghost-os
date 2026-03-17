@@ -27,6 +27,8 @@ public enum Actions {
         query: String?,
         role: String?,
         domId: String?,
+        domClass: String?,
+        identifier: String?,
         appName: String?,
         x: Double?,
         y: Double?,
@@ -59,16 +61,22 @@ public enum Actions {
         }
 
         // Element-based click needs query or domId
-        guard query != nil || domId != nil else {
+        guard query != nil || domId != nil || domClass != nil || identifier != nil else {
             return ToolResult(
                 success: false,
-                error: "Either query/dom_id or x/y coordinates required",
+                error: "Either query/dom_id/dom_class/identifier or x/y coordinates required",
                 suggestion: "Use ghost_find to locate elements, or ghost_element_at for coordinates"
             )
         }
 
         // Build locator for AXorcist
-        let locator = LocatorBuilder.build(query: query, role: role, domId: domId)
+        let locator = LocatorBuilder.build(
+            query: query,
+            role: role,
+            domId: domId,
+            domClass: domClass,
+            identifier: identifier
+        )
 
         // Strategy 1: AX-native via AXorcist's PerformAction command
         // This handles element finding, action validation, and execution internally
@@ -1023,6 +1031,23 @@ public enum Actions {
             return findByDOMId(domIdCriteria.value, in: root, maxDepth: 50)
         }
 
+        // AX identifier search
+        if let identifierCriteria = locator.criteria.first(where: { $0.attribute == "AXIdentifier" }) {
+            if let found = root.findElement(byIdentifier: identifierCriteria.value) {
+                return found
+            }
+        }
+
+        // DOM class search
+        if let domClassCriteria = locator.criteria.first(where: { $0.attribute == "AXDOMClassList" }) {
+            return findByDOMClass(
+                domClassCriteria.value,
+                in: root,
+                role: locator.criteria.first(where: { $0.attribute == "AXRole" })?.value,
+                maxDepth: 50
+            )
+        }
+
         return nil
     }
 
@@ -1198,6 +1223,50 @@ public enum Actions {
             if let found = findByDOMIdWalk(element: child, domId: domId, depth: depth + 1, maxDepth: maxDepth) {
                 return found
             }
+        }
+        return nil
+    }
+
+    private static func findByDOMClass(_ domClass: String, in root: Element, role: String?, maxDepth: Int) -> Element? {
+        findByDOMClassWalk(element: root, domClass: domClass, role: role, depth: 0, maxDepth: maxDepth)
+    }
+
+    private static func findByDOMClassWalk(
+        element: Element,
+        domClass: String,
+        role: String?,
+        depth: Int,
+        maxDepth: Int
+    ) -> Element? {
+        guard depth < maxDepth else { return nil }
+
+        let roleMatches = role == nil || element.role() == role
+        if roleMatches,
+           let classList = readDOMClasses(from: element),
+           classList.localizedCaseInsensitiveContains(domClass)
+        {
+            return element
+        }
+
+        guard let children = element.children() else { return nil }
+        for child in children {
+            if let found = findByDOMClassWalk(
+                element: child,
+                domClass: domClass,
+                role: role,
+                depth: depth + 1,
+                maxDepth: maxDepth
+            ) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private static func readDOMClasses(from element: Element) -> String? {
+        if let cfValue = element.rawAttributeValue(named: "AXDOMClassList") {
+            if let str = cfValue as? String { return str }
+            if let arr = cfValue as? [String] { return arr.joined(separator: " ") }
         }
         return nil
     }

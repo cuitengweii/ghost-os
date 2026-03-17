@@ -145,7 +145,7 @@ ghost setup
 
 ## How It Works
 
-Ghost OS connects to your AI agent through [MCP](https://modelcontextprotocol.io) and gives it 29 tools to see and operate your Mac. It reads the macOS accessibility tree for structured data about every app. For web apps where the AX tree falls short (Gmail, Slack), a local vision model (ShowUI-2B) finds elements visually. Click, type, hover, drag, scroll, press keys, manage windows. Any app, not just browsers.
+Ghost OS connects to your AI agent through [MCP](https://modelcontextprotocol.io) and gives it 32 tools to see and operate your Mac. It reads the macOS accessibility tree for structured data about every app. For web apps where the AX tree falls short (Gmail, Slack), a local vision model (ShowUI-2B) finds elements visually. Click, type, hover, drag, scroll, press keys, manage windows. Any app, not just browsers.
 
 ```
 You:     "Download the latest paper on chain-of-thought prompting from arXiv"
@@ -173,7 +173,34 @@ ghost_run recipe:"gmail-send" params:{"recipient":"hello@example.com","subject":
 - Chain recipes together. The agent knows when to call what.
 - Write once with Claude or GPT-4. Run forever with Haiku.
 
-## 29 Tools
+## LinkedIn Draft Workflow
+
+Ghost OS now includes a safe, review-first LinkedIn commenting workflow. It helps open the visible post's comment box, read the page, extract likely post text, generate short English comment drafts, and fill a reviewed draft into the composer without sending it.
+
+```text
+1. ghost_open_and_prepare_linkedin_comment
+   -> scrolls feed, opens comment box, extracts post text, returns candidates
+
+2. Pick one candidate
+
+3. ghost_fill_linkedin_comment_draft
+   -> types the reviewed draft into the open composer
+
+4. You click send
+```
+
+Useful bundled recipes:
+- `linkedin-scroll-open-comment`
+- `linkedin-fill-comment-draft`
+- `linkedin-submit-comment`
+
+Useful MCP tools:
+- `ghost_generate_linkedin_comment`
+- `ghost_prepare_linkedin_comment`
+- `ghost_open_and_prepare_linkedin_comment`
+- `ghost_fill_linkedin_comment_draft`
+
+## 32 Tools
 
 | | Tool | What it does |
 |:---:|------|-------------|
@@ -198,6 +225,10 @@ ghost_run recipe:"gmail-send" params:{"recipient":"hello@example.com","subject":
 | 🪟 | `ghost_focus` | Bring any app or specific window to the front |
 | 🪟 | `ghost_window` | Minimize, maximize, close, move, or resize any window |
 | ⏳ | `ghost_wait` | Wait for a URL change, element to appear or disappear, or title change |
+| 💬 | `ghost_generate_linkedin_comment` | Generate reviewable LinkedIn comment drafts from post text |
+| 💬 | `ghost_prepare_linkedin_comment` | Extract visible LinkedIn post text and generate reviewable drafts |
+| 💬 | `ghost_open_and_prepare_linkedin_comment` | Open the visible LinkedIn comment box, extract post text, and generate drafts |
+| 💬 | `ghost_fill_linkedin_comment_draft` | Type a reviewed LinkedIn comment draft into the open composer without sending |
 | 📦 | `ghost_recipes` | List all installed recipes with descriptions and parameters |
 | ▶️ | `ghost_run` | Execute a recipe with parameter substitution |
 | 📦 | `ghost_recipe_show` | View the full steps and configuration of a recipe |

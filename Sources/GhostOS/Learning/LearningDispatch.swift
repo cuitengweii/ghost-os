@@ -26,7 +26,7 @@ public enum LearningDispatch {
             success: true,
             data: [
                 "status": "recording",
-                "message": "Recording started. The user can now perform the task. Call ghost_learn_stop when done.",
+                "message": "Recording started. Perform the task now. Learning auto-stops after 5 seconds of mouse inactivity, or call ghost_learn_stop when done.",
             ]
         )
     }

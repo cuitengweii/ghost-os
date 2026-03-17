@@ -1,0 +1,50 @@
+{
+  "schema_version": 2,
+  "name": "linkedin-fill-comment-draft",
+  "description": "Type a reviewed LinkedIn comment draft into the open comment composer in Chrome without submitting it.",
+  "app": "Google Chrome",
+  "params": {
+    "comment_text": {
+      "type": "string",
+      "description": "Reviewed comment draft to type into the currently open LinkedIn comment composer",
+      "required": true
+    }
+  },
+  "preconditions": {
+    "app_running": "Google Chrome",
+    "url_contains": "linkedin.com"
+  },
+  "steps": [
+    {
+      "id": 1,
+      "action": "click",
+      "note": "Focus the open LinkedIn comment editor before typing",
+      "target": {
+        "criteria": [
+          {
+            "attribute": "AXRole",
+            "value": "AXTextArea"
+          }
+        ]
+      },
+      "on_failure": "skip",
+      "wait_after": {
+        "condition": "delay",
+        "timeout": 0.2
+      }
+    },
+    {
+      "id": 2,
+      "action": "type",
+      "params": {
+        "text": "{{comment_text}}"
+      },
+      "note": "Type the reviewed comment draft into the current composer",
+      "wait_after": {
+        "condition": "delay",
+        "timeout": 0.3
+      }
+    }
+  ],
+  "on_failure": "stop"
+}

@@ -124,8 +124,12 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
                 if learningThread?.isFinished == true { break }
                 Thread.sleep(forTimeInterval: 0.01)
             }
+<<<<<<< HEAD
             learningThread = nil
             learningRunLoop = nil
+=======
+            learningThread = nil; learningRunLoop = nil
+>>>>>>> recovered-ai-code
 
             if actions.isEmpty { return .failure(.noActionsRecorded) }
             learningLog("INFO", "Learning: stopped, recorded \(actions.count) actions")
@@ -279,6 +283,7 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
            LearningConstants.restrictedBundleIds.contains(bid) { return }
 
         switch type {
+<<<<<<< HEAD
         case .keyDown:
             EventHandlers.handleKeyDown(event, recorder: self)
         case .leftMouseDown, .rightMouseDown:
@@ -289,6 +294,14 @@ nonisolated public final class LearningRecorder: @unchecked Sendable {
             EventHandlers.handleScroll(event, recorder: self)
         default:
             break
+=======
+        case .keyDown: EventHandlers.handleKeyDown(event, recorder: self)
+        case .leftMouseDown, .rightMouseDown: EventHandlers.handleMouseDown(type, event, recorder: self)
+        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            markMouseActivity()
+        case .scrollWheel: EventHandlers.handleScroll(event, recorder: self)
+        default: break
+>>>>>>> recovered-ai-code
         }
     }
 

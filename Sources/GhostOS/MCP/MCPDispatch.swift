@@ -187,6 +187,8 @@ public enum MCPDispatch {
                     query: str(args, "query"),
                     role: str(args, "role"),
                     domId: str(args, "dom_id"),
+                    domClass: str(args, "dom_class"),
+                    identifier: str(args, "identifier"),
                     appName: str(args, "app"),
                     x: double(args, "x"),
                     y: double(args, "y"),
@@ -315,6 +317,52 @@ public enum MCPDispatch {
                 timeout: double(args, "timeout") ?? 10,
                 interval: double(args, "interval") ?? 0.5
             )
+
+        // LinkedIn workflows
+        case "ghost_like_visible_linkedin_post":
+            return LinkedInEngagementWorkflow.likeVisiblePost(
+                appName: str(args, "app"),
+                scrollAmount: int(args, "scroll_amount")
+            )
+
+        // Comment drafting
+        case "ghost_generate_linkedin_comment":
+            guard let postText = str(args, "post_text") else {
+                return ToolResult(success: false, error: "Missing required parameter: post_text")
+            }
+            return LinkedInCommentComposer.generate(
+                postText: postText,
+                persona: str(args, "persona"),
+                minWords: int(args, "min_words"),
+                maxWords: int(args, "max_words"),
+                candidateCount: int(args, "candidate_count")
+            )
+
+        case "ghost_prepare_linkedin_comment":
+            return LinkedInCommentWorkflow.prepare(
+                postText: str(args, "post_text"),
+                appName: str(args, "app"),
+                persona: str(args, "persona"),
+                minWords: int(args, "min_words"),
+                maxWords: int(args, "max_words"),
+                candidateCount: int(args, "candidate_count")
+            )
+
+        case "ghost_open_and_prepare_linkedin_comment":
+            return LinkedInCommentWorkflow.openAndPrepare(
+                appName: str(args, "app"),
+                scrollAmount: int(args, "scroll_amount"),
+                persona: str(args, "persona"),
+                minWords: int(args, "min_words"),
+                maxWords: int(args, "max_words"),
+                candidateCount: int(args, "candidate_count")
+            )
+
+        case "ghost_fill_linkedin_comment_draft":
+            guard let commentText = str(args, "comment_text") else {
+                return ToolResult(success: false, error: "Missing required parameter: comment_text")
+            }
+            return LinkedInCommentWorkflow.fillReviewedComment(commentText: commentText)
 
         // Recipes
         case "ghost_recipes":
