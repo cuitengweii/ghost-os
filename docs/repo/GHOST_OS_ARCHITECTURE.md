@@ -20,6 +20,8 @@
   `Sources/ghost/LearnCommand.swift`
 - Role:
   Stable manual workflow recording path executed from a user-authorized Terminal process.
+- Output:
+  Raw learning result persisted automatically to `.tmp/learn/<app>/<task>/<timestamp>.json` unless an explicit output path is provided.
 
 ## Recording Flow
 1. User starts learning from Terminal.
@@ -33,6 +35,11 @@
   Freshly captured learning sample, not yet promoted.
 - future `promoted`
   Sample validated and ready to be turned into a recipe / structured action.
+
+## Current Promotion Boundary
+- Recording and persistence are now handled in the Terminal-hosted path.
+- Recipe synthesis is still a separate step.
+- The next promotion target is a stable `codex/switch-thread` abstraction derived from repeated raw samples.
 
 ## Startup Model
 - `Codex` startup and `ghost mcp` startup are logically separate concerns.

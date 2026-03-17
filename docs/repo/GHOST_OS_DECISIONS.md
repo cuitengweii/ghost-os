@@ -43,3 +43,18 @@
 - Prevents overwriting prior captures.
 - Keeps cross-app tasks separated.
 - Makes later promotion from raw samples to reusable recipes tractable.
+
+## 2026-03-17 - Terminal learning should save results automatically instead of requiring chat pasteback
+
+### Context
+- Manual copy/paste of JSON learning results back into chat made each learning run unnecessarily expensive.
+- Once Terminal-hosted learning was proven to capture real `Codex` clicks, the next bottleneck became result handoff.
+
+### Decision
+- `ghost learn` should save raw samples automatically to the structured learning directory by default.
+- Chat follow-up should refer to the latest sample file, not require the user to paste the full JSON payload.
+
+### Why
+- Reduces operator friction.
+- Keeps the raw sample intact.
+- Makes repeat learning runs and later promotion into recipes easier to automate.
